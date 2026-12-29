@@ -24,7 +24,8 @@ conversation_memory = [] # Last 5 turns
 
 class ChatRequest(BaseModel):
     message: str
-    document_id: str = None
+    document_id: str | None = None
+    top_k: int = 4
 
 @app.get("/", response_class=HTMLResponse)
 def home():
@@ -65,14 +66,16 @@ def chat(req: ChatRequest):
     if not query:
         raise HTTPException(status_code=400, detail="Query cannot be empty")
 
-    # Step 1: Query vector chunks with 0.75 threshold
-    chunks = rag_engine.search_chunks(query, top_k=4, threshold=0.3)
+    # Step 1: Query hybrid BM25 + TF-IDF cosine chunks
+    chunks = rag_engine.search_chunks(
+        query, top_k=max(1, min(8, req.top_k)), threshold=0.25, document_id=req.document_id
+    )
     method_used = "rag"
     citations = []
 
     if chunks:
-        context_text = "\n---\n".join([f"[{c['filename']}]: {c['text']}" for c in chunks])
-        citations = [f"{c['filename']} (score: {c['score']})" for c in chunks]
+        context_text = "\n---\n".join([f"[{c['filename']} @ {c['char_range']}]: {c['text']}" for c in chunks])
+        citations = [f"{c['filename']} (hybrid: {c['score']}, cosine: {c['cosine']})" for c in chunks]
     else:
         # Fallback to Tavily Web Search
         method_used = "web_search"
@@ -80,8 +83,8 @@ def chat(req: ChatRequest):
         context_text = "\n---\n".join([f"[{w.get('title', 'Web')}]: {w.get('content', '')}" for w in web_results])
         citations = [w.get("url", "https://tavily.com") for w in web_results]
 
-    # Step 2: Query LLM
-    answer = rag_engine.query_gemini(query, context_text)
+    # Step 2: Query LLM with bounded conversation history
+    answer = rag_engine.query_gemini(query, context_text, history=conversation_memory)
 
     # Step 3: Maintain 5-turn memory
     conversation_memory.append({"user": query, "assistant": answer, "method": method_used})
