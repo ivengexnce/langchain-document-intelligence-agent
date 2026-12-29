@@ -20,6 +20,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def add_security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
 rag_engine = SimpleRAGEngine()
 conversation_memory = [] # Last 5 turns
 
@@ -58,8 +67,10 @@ async def upload_document(file: UploadFile = File(...)):
             "chunks_created": metadata["chunk_count"],
             "ingest_time_ms": metadata["ingest_time_ms"]
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=500, detail="Failed to process uploaded document.")
 
 @app.post("/chat")
 def chat(req: ChatRequest):

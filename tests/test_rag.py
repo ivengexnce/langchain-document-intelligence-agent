@@ -27,6 +27,13 @@ class TestDocumentIntelligenceAgent(unittest.TestCase):
         self.assertEqual(chat.status_code, 200)
         self.assertEqual(chat.json()["method_used"], "web_search")
 
+    def test_security_headers_and_invalid_upload_rejected(self):
+        r = client.get("/health")
+        self.assertEqual(r.headers.get("x-content-type-options"), "nosniff")
+        self.assertEqual(r.headers.get("x-frame-options"), "DENY")
+        bad = client.post("/upload", files={"file": ("evil.exe", b"MZ", "application/octet-stream")})
+        self.assertEqual(bad.status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()
