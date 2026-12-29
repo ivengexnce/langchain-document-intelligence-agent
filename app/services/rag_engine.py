@@ -33,11 +33,29 @@ class HybridRAGEngine:
     def __init__(self, preload_samples: bool = True):
         self.documents: Dict[str, Dict[str, Any]] = {}
         self.chunks: List[Dict[str, Any]] = []
+        self._df_cache: Counter | None = None
+        self._avg_dl_cache: float = 1.0
         self.gemini_key = os.getenv("GEMINI_API_KEY", "")
         self.tavily_key = os.getenv("TAVILY_API_KEY", "")
         if preload_samples:
             for doc in SAMPLE_DOCS:
                 self.ingest_text(doc["filename"], doc["content"])
+
+    def _invalidate_index_cache(self) -> None:
+        self._df_cache = None
+
+    def _get_index_stats(self, pool: List[Dict[str, Any]]) -> tuple[Counter, float]:
+        if len(pool) == len(self.chunks) and self._df_cache is not None:
+            return self._df_cache, self._avg_dl_cache
+        df = Counter()
+        for c in pool:
+            for tok in set(c["tokens"]):
+                df[tok] += 1
+        avg_dl = sum(c["len"] for c in pool) / max(1, len(pool))
+        if len(pool) == len(self.chunks):
+            self._df_cache = df
+            self._avg_dl_cache = avg_dl
+        return df, avg_dl
 
     def ingest_text(self, filename: str, content: str, chunk_size: int = 512, overlap: int = 50) -> Dict[str, Any]:
         start = time.perf_counter()
@@ -64,6 +82,7 @@ class HybridRAGEngine:
             })
 
         self.chunks.extend(doc_chunks)
+        self._invalidate_index_cache()
         self.documents[doc_id] = {
             "id": doc_id,
             "filename": filename,
@@ -85,11 +104,7 @@ class HybridRAGEngine:
             return []
 
         N = len(pool)
-        avg_dl = sum(c["len"] for c in pool) / max(1, N)
-        df = Counter()
-        for c in pool:
-            for tok in set(c["tokens"]):
-                df[tok] += 1
+        df, avg_dl = self._get_index_stats(pool)
 
         q_tf = Counter(q_tokens)
         k1, b = 1.5, 0.75

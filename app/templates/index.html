@@ -89,11 +89,15 @@
       }
     });
 
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
+
     async function loadDocs() {
       const res = await fetch('/documents');
       const docs = await res.json();
       if (docs.length > 0) {
-        docList.innerHTML = docs.map(d => `<li class="p-2 bg-slate-950 rounded-lg border border-slate-800">📄 ${d.filename} <span class="text-slate-500">(${d.chunk_count} chunks)</span></li>`).join('');
+        docList.innerHTML = docs.map(d => `<li class="p-2 bg-slate-950 rounded-lg border border-slate-800">📄 ${escapeHtml(d.filename)} <span class="text-slate-500">(${Number(d.chunk_count)} chunks)</span></li>`).join('');
       }
     }
 
@@ -103,7 +107,7 @@
       if (!q) return;
       queryInput.value = '';
 
-      chatBox.innerHTML += `<div class="text-right"><span class="inline-block bg-indigo-600 text-white px-3 py-2 rounded-xl text-xs">${q}</span></div>`;
+      chatBox.innerHTML += `<div class="text-right"><span class="inline-block bg-indigo-600 text-white px-3 py-2 rounded-xl text-xs">${escapeHtml(q)}</span></div>`;
       chatBox.scrollTop = chatBox.scrollHeight;
 
       try {
