@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>LangChain Document Intelligence Agent</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style> body { font-family: 'Plus Jakarta Sans', sans-serif; } </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+  <header class="border-b border-slate-800 bg-slate-900/60 backdrop-blur px-6 py-4 flex justify-between items-center">
+    <div>
+      <h1 class="text-base font-bold text-white flex items-center gap-2">
+        📄 Document Intelligence Agent
+        <span class="text-xs px-2 py-0.5 rounded-full bg-indigo-950 text-indigo-400 border border-indigo-800 font-mono">
+          RAG + Tavily Search Tool
+        </span>
+      </h1>
+      <p class="text-xs text-slate-400">Hierarchical Similarity Threshold &gt; 0.75 • Autonomous Web Fallback</p>
+    </div>
+    <div class="flex gap-2">
+      <a href="/debug" target="_blank" class="text-xs bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700 text-slate-300">
+        🐛 Inspect /debug
+      </a>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-5xl w-full mx-auto p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
+    <!-- Left Column: Upload & Documents -->
+    <div class="space-y-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
+        <h2 class="text-sm font-semibold text-white mb-2">Upload Document (PDF / TXT)</h2>
+        <input type="file" id="fileInput" class="text-xs text-slate-400 file:mr-2 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-medium file:bg-indigo-600 file:text-white hover:file:bg-indigo-500 w-full mb-3" />
+        <button id="uploadBtn" class="w-full bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium py-2 rounded-xl transition border border-slate-700">
+          Upload & Index Vectors
+        </button>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Indexed Documents</h3>
+        <ul id="docList" class="text-xs space-y-2 text-slate-300">
+          <li class="text-slate-500">No documents uploaded yet.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Right Column: Chat Interface -->
+    <div class="md:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col h-[550px]">
+      <div id="chatBox" class="flex-1 overflow-y-auto space-y-3 p-2">
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-slate-300">
+          👋 Upload a document or ask a question. The agent will retrieve relevant vectors above 0.75 similarity, or automatically fall back to live web search!
+        </div>
+      </div>
+
+      <form id="chatForm" class="flex gap-2 pt-3 border-t border-slate-800 mt-2">
+        <input type="text" id="queryInput" placeholder="Ask a question about the document or current events..." required
+          class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-indigo-500" />
+        <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-4 py-2.5 rounded-xl text-xs transition">
+          Query
+        </button>
+      </form>
+    </div>
+  </main>
+
+  <script>
+    const uploadBtn = document.getElementById('uploadBtn');
+    const fileInput = document.getElementById('fileInput');
+    const docList = document.getElementById('docList');
+    const chatForm = document.getElementById('chatForm');
+    const queryInput = document.getElementById('queryInput');
+    const chatBox = document.getElementById('chatBox');
+
+    uploadBtn.addEventListener('click', async () => {
+      if (!fileInput.files[0]) { alert("Please select a file first"); return; }
+      const fd = new FormData();
+      fd.append('file', fileInput.files[0]);
+
+      uploadBtn.textContent = "Chunking & Embedding...";
+      try {
+        const res = await fetch('/upload', { method: 'POST', body: fd });
+        const data = await res.json();
+        alert(`Document indexed! ID: ${data.document_id} (${data.chunks_created} chunks)`);
+        loadDocs();
+      } catch (e) {
+        alert("Upload failed.");
+      } finally {
+        uploadBtn.textContent = "Upload & Index Vectors";
+      }
+    });
+
+    async function loadDocs() {
+      const res = await fetch('/documents');
+      const docs = await res.json();
+      if (docs.length > 0) {
+        docList.innerHTML = docs.map(d => `<li class="p-2 bg-slate-950 rounded-lg border border-slate-800">📄 ${d.filename} <span class="text-slate-500">(${d.chunk_count} chunks)</span></li>`).join('');
+      }
+    }
+
+    chatForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const q = queryInput.value.trim();
+      if (!q) return;
+      queryInput.value = '';
+
+      chatBox.innerHTML += `<div class="text-right"><span class="inline-block bg-indigo-600 text-white px-3 py-2 rounded-xl text-xs">${q}</span></div>`;
+      chatBox.scrollTop = chatBox.scrollHeight;
+
+      try {
+        const res = await fetch('/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: q })
+        });
+        const data = await res.json();
+
+        const methodBadge = data.method_used === 'rag'
+          ? '<span class="bg-emerald-950 text-emerald-400 border border-emerald-800 px-1.5 py-0.5 rounded text-[10px] font-mono">RAG Vector Match</span>'
+          : '<span class="bg-amber-950 text-amber-400 border border-amber-800 px-1.5 py-0.5 rounded text-[10px] font-mono">Tavily Web Search Fallback</span>';
+
+        chatBox.innerHTML += `
+          <div class="text-left space-y-1">
+            <div class="inline-block bg-slate-950 border border-slate-800 text-slate-200 p-3 rounded-xl text-xs max-w-[85%]">
+              <div class="mb-1">${methodBadge}</div>
+              <p class="whitespace-pre-wrap">${data.answer}</p>
+              ${data.citations && data.citations.length ? `<div class="mt-2 pt-2 border-t border-slate-900 text-[10px] text-slate-400">Sources: ${data.citations.join(', ')}</div>` : ''}
+            </div>
+          </div>
+        `;
+        chatBox.scrollTop = chatBox.scrollHeight;
+      } catch (err) {
+        chatBox.innerHTML += `<div class="text-xs text-rose-400">Error connecting to agent backend.</div>`;
+      }
+    });
+
+    loadDocs();
+  </script>
+</body>
+</html>
